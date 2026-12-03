@@ -1020,6 +1020,10 @@ def handle_weekly_changes(state: dict, now_utc: datetime) -> None:
     if not base:
         state["digest_base"] = snap
         return
+    # миграция: фактор переименован (02.12.2026) — переносим старую запись, чтобы не было ложного «изменилось»
+    old_name, new_name = "Доходность облигаций", "Реальная доходность 10-летних облигаций"
+    if old_name in base.get("factors", {}) and new_name not in base["factors"]:
+        base["factors"][new_name] = base["factors"].pop(old_name)
 
     names = {n for n, v in _verdict_sig(snap).items() if base["factors"].get(n, {}).get("verdict") != v}
     cot_changed = bool(snap["raw"].get("cot_date")) and snap["raw"].get("cot_date") != base["raw"].get("cot_date")

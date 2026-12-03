@@ -270,6 +270,31 @@ def fetch_bls_series(series_id: str, n_points: int = 2, years_back: int = 1):
         return []
 
 
+_RU_MONTHS_EN = {"January": "январь", "February": "февраль", "March": "март", "April": "апрель",
+                 "May": "май", "June": "июнь", "July": "июль", "August": "август",
+                 "September": "сентябрь", "October": "октябрь", "November": "ноябрь", "December": "декабрь"}
+_RU_MONTHS_NUM = ["", "январь", "февраль", "март", "апрель", "май", "июнь", "июль", "август",
+                  "сентябрь", "октябрь", "ноябрь", "декабрь"]
+
+
+def ru_cpi_period(label: str) -> str:
+    """'September 2026 (примечание…)' -> 'сентябрь 2026 (примечание…)'."""
+    for en, ru in _RU_MONTHS_EN.items():
+        if label.startswith(en):
+            return ru + label[len(en):]
+    return label
+
+
+def ru_date_period(date_str) -> str:
+    """'2026-10-01' -> 'октябрь 2026' (пусто, если формат неожиданный)."""
+    try:
+        y, m = int(str(date_str)[:4]), int(str(date_str)[5:7])
+        return f"{_RU_MONTHS_NUM[m]} {y}"
+    except Exception:
+        return ""
+
+
+
 def fetch_cpi_yoy():
     """CPI год к году: (yoy, «Месяц Год», yoy_месяц_назад) или None.
 
@@ -614,7 +639,7 @@ def build_messages():
     yield_verdict = classify_yield(real_yield, real_prev)
     if yield_verdict:
         v, reason = yield_verdict
-        factors.append(("Доходность облигаций", v, reason))
+        factors.append(("Реальная доходность 10-летних облигаций", v, reason))
 
     dxy_verdict = classify_dxy(dxy, dxy_prev)
     if dxy_verdict:
@@ -635,12 +660,18 @@ def build_messages():
     # (давит на ставку, но золото же и защита от инфляции), не форсируем
     # ложную однозначность
     if cpi:
-        cpi_val, _, cpi_prev = cpi
+        cpi_val, cpi_label, cpi_prev = cpi
+        cpi_period = ru_cpi_period(cpi_label.split(" (")[0])
+        cpi_note = ""
+        if " (" in cpi_label:   # у последнего месяца нет базы прошлого года (пауза 2025)
+            cpi_note = "; " + cpi_label.split(" (", 1)[1].rstrip(")")
         factors.append(("CPI", "neutral",
-                         f"{cpi_val}% (было {cpi_prev}%) — двойной эффект: давит на ставку ФРС, но золото и защита от инфляции"))
+                         f"{cpi_val}% год к году за {cpi_period} (месяцем ранее {cpi_prev}%){cpi_note} — "
+                         f"двойной эффект: давит на ставку ФРС, но золото и защита от инфляции"))
     if pce:
-        pce_val, _ = pce
-        factors.append(("PCE", "neutral", f"{pce_val}% — тот же двойной эффект"))
+        pce_val, pce_date = pce
+        pce_when = ru_date_period(pce_date)
+        factors.append(("PCE", "neutral", f"{pce_val}%" + (f" за {pce_when}" if pce_when else "") + " — тот же двойной эффект"))
 
     bullish = [f for f in factors if f[1] == "bullish"]
     bearish = [f for f in factors if f[1] == "bearish"]
@@ -815,14 +846,14 @@ def compute_snapshot():
             pass
 
     factors = {}
-    for name, res in (("Доходность облигаций", classify_yield(real_yield, real_prev)),
+    for name, res in (("Реальная доходность 10-летних облигаций", classify_yield(real_yield, real_prev)),
                       ("Доллар", classify_dxy(dxy, dxy_prev)),
                       ("Рабочие места", classify_nfp(nfp[0]) if nfp else None),
                       ("Хедж-фонды", classify_cot(mm_long, mm_short))):
         if res:
             factors[name] = {"verdict": res[0], "text": res[1]}
     if cpi:
-        factors["CPI"] = {"verdict": "neutral", "text": f"{cpi[0]}% (было {cpi[2]}%)"}
+        factors["CPI"] = {"verdict": "neutral", "text": f"{cpi[0]}% за {ru_cpi_period(cpi[1].split(chr(32)+chr(40))[0])} (месяцем ранее {cpi[2]}%)"}
     if pce:
         factors["PCE"] = {"verdict": "neutral", "text": f"{pce[0]}%"}
 
@@ -961,14 +992,16 @@ def main():
     if token_reminder:
         messages.append(token_reminder)
 
-    full_report_triggered = is_full_report_day() or len(event_reminders) > 0 or force_test
+    # Полная сводка только в субботу/воскресенье (или по ручному запуску). В будни перед событием
+    # приходит короткое напоминание, а изменения данных ловит алерт-бот («🔔 изменения»).
+    full_report_triggered = is_full_report_day() or force_test
     if full_report_triggered:
         messages.extend(safe("основная сводка", build_messages, []))
         cot_msg = safe("отчёт COT", build_cot_report)
         if cot_msg:
             messages.append(cot_msg)
     else:
-        print("Сегодня не суббота/воскресенье и нет напоминаний рядом — бот молчит (это ожидаемо, не баг).")
+        print("Сегодня будний день: полная сводка не нужна (только напоминания, если они есть).")
 
     if errors:
         messages.append("⚠️ <b>Бот не смог собрать часть сообщений</b> (остальное отправлено):\n"
