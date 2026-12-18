@@ -39,6 +39,8 @@ GITHUB_TOKEN = os.environ.get("GITHUB_TOKEN_FOR_STATE")  # для хранени
 GITHUB_REPO = os.environ.get("GITHUB_REPOSITORY", "")  # автоматически доступно в GitHub Actions
 
 STATE_FILE_PATH = "alerts_state.json"  # хранится в самом репозитории
+# Состояние живёт в отдельной ветке (с 18.12.2026), чтобы частые обновления не засоряли main.
+STATE_BRANCH = os.environ.get("STATE_BRANCH", "bot-state")
 
 TASHKENT_TZ = ZoneInfo("Asia/Tashkent")
 
@@ -100,7 +102,7 @@ def load_state() -> dict:
         "Accept": "application/vnd.github+json",
     }
     try:
-        response = requests.get(url, headers=headers, timeout=15)
+        response = requests.get(url, headers=headers, params={"ref": STATE_BRANCH}, timeout=15)
         if response.status_code == 404:
             print("Файл состояния пока не существует — создаём с нуля.")
             return {"last_price": None, "last_price_time": None, "sent_warnings": [], "_sha": None}
@@ -132,6 +134,7 @@ def save_state(state: dict) -> None:
     payload = {
         "message": "Обновление состояния алерт-бота (автоматический коммит)",
         "content": content_b64,
+        "branch": STATE_BRANCH,
     }
     if sha:
         payload["sha"] = sha
@@ -907,14 +910,33 @@ class _Tee:
 
 def attach_diag(state: dict, ok: bool = True) -> None:
     log = state.get("diag") or []
+    now_iso = datetime.now(timezone.utc)
+    gap = None   # сколько минут прошло с прошлого запуска (измеряет задержки планировщика)
+    if log:
+        try:
+            gap = round((now_iso - datetime.fromisoformat(log[-1]["ts"])).total_seconds() / 60, 1)
+        except Exception:
+            gap = None
     log.append({
-        "ts": datetime.now(timezone.utc).isoformat(),
+        "gap_min": gap,
+        "ts": now_iso.isoformat(),
         "event": os.environ.get("GITHUB_EVENT_NAME", ""),
         "ok": ok,
         "sent": DIAG["sent"],
         "errors": DIAG["errors"][:8],
     })
     state["diag"] = log[-40:]
+
+
+def ping_healthcheck(ok: bool = True) -> None:
+    """Dead-man's-switch (healthchecks.io): если пинг не пришёл вовремя, сервис пишет вам сам."""
+    url = os.environ.get("HEALTHCHECK_URL", "").strip()
+    if not url or os.environ.get("DEMO_MODE", "").lower() == "true":
+        return
+    try:
+        requests.get(url if ok else url.rstrip("/") + "/fail", timeout=10)
+    except Exception as exc:
+        print(f"[WARN] Пинг healthchecks не прошёл: {exc}")
 
 
 def _annotate(level: str, text: str) -> None:
@@ -1139,8 +1161,8 @@ def send_demo_messages() -> None:
 
 
 def main() -> None:
-    if os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
-        print("Ручной запуск (Run workflow) — отправляю тестовые сообщения.")
+    if os.environ.get("DEMO_MODE", "").lower() == "true":
+        print("DEMO_MODE=true — отправляю тестовые сообщения.")
         send_demo_messages()
         return
     now_tashkent = datetime.now(TASHKENT_TZ)
@@ -1264,6 +1286,7 @@ if __name__ == "__main__":
         main()
     except Exception as _exc:   # фиксируем падение в состоянии и аннотации, затем падаем как раньше
         DIAG["errors"].append(f"CRASH {type(_exc).__name__}: {_exc}"[:300])
+        ping_healthcheck(False)
         _annotate("error", f"Падение: {type(_exc).__name__}: {_exc}")
         try:
             _st = load_state()
@@ -1273,6 +1296,7 @@ if __name__ == "__main__":
             print(f"[WARN] Не удалось записать диагностику падения: {_e2}")
         raise
     else:
+        ping_healthcheck(True)
         _annotate("notice", f"Запуск завершён: отправлено сообщений {DIAG['sent']}, предупреждений {len(DIAG['errors'])}")
         for _e in DIAG["errors"][:5]:
             _annotate("warning", _e)

@@ -1,13 +1,24 @@
 name: XAUUSD Alerts (events + price spikes)
 
-# Запускается каждые 15 минут. Календарь событий ведётся вручную внутри
-# xauusd_alerts_bot.py (список KNOWN_EVENTS) — после того как три
-# бесплатных API календаря оказались непригодны (лимиты/платный доступ).
-# Плюс можно запустить вручную через вкладку Actions ("Run workflow").
+# Основной запуск — внешний планировщик (cron-job.org) через API GitHub (workflow_dispatch),
+# т.к. собственный cron GitHub срабатывает нерегулярно (раз в 5-10 часов). Cron ниже оставлен
+# как запасной (минуты сдвинуты с круглых значений, чтобы реже попадать в очередь пик-нагрузки).
+# Календарь событий ведётся вручную внутри xauusd_alerts_bot.py (список KNOWN_EVENTS).
+# Тестовые сообщения: Run workflow -> demo = true (обычный запуск их НЕ шлёт).
 on:
   schedule:
-    - cron: "*/15 * * * *"
-  workflow_dispatch: {}
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: "true = прислать 4 тестовых сообщения (демо)"
+        required: false
+        default: "false"
+
+# Запуски выстраиваются в очередь, чтобы два запуска не писали состояние одновременно
+concurrency:
+  group: xauusd-alerts
+  cancel-in-progress: false
 
 jobs:
   check-alerts:
@@ -34,4 +45,6 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           BLS_API_KEY: ${{ secrets.BLS_API_KEY }}
           BEA_API_KEY: ${{ secrets.BEA_API_KEY }}
+          HEALTHCHECK_URL: ${{ secrets.HEALTHCHECK_URL }}
+          DEMO_MODE: ${{ github.event.inputs.demo }}
         run: python xauusd_alerts_bot.py
