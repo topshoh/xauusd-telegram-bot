@@ -22,6 +22,7 @@ xauusd_alerts_bot.py
 """
 
 import os
+import sys
 import time
 import json
 import base64
@@ -877,6 +878,50 @@ def build_move_alert_message(old_price: float, new_price: float, label: str, hea
     return message
 
 
+# ============================================================
+# САМОДИАГНОСТИКА (чтобы Claude мог видеть ошибки без чтения журналов Actions)
+# Каждый запуск пишет краткий отчёт в alerts_state.json (ключ "diag", последние 40 запусков)
+# и в аннотации запуска (видны через API). Секретов и текстов сообщений там нет.
+# ============================================================
+DIAG = {"sent": 0, "errors": []}
+
+
+class _Tee:
+    """Пропускает вывод как есть и запоминает строки с [WARN]/[ERROR]."""
+    def __init__(self, orig):
+        self._orig = orig
+
+    def write(self, text):
+        self._orig.write(text)
+        for line in str(text).splitlines():
+            if ("[WARN]" in line or "[ERROR]" in line) and len(DIAG["errors"]) < 8:
+                DIAG["errors"].append(line.strip()[:200])
+        return len(text)
+
+    def flush(self):
+        self._orig.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._orig, name)
+
+
+def attach_diag(state: dict, ok: bool = True) -> None:
+    log = state.get("diag") or []
+    log.append({
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "event": os.environ.get("GITHUB_EVENT_NAME", ""),
+        "ok": ok,
+        "sent": DIAG["sent"],
+        "errors": DIAG["errors"][:8],
+    })
+    state["diag"] = log[-40:]
+
+
+def _annotate(level: str, text: str) -> None:
+    one = str(text).replace("%", "%25").replace("\r", "").replace("\n", " ")[:400]
+    print(f"::{level} title=XAUUSD alerts::{one}")
+
+
 def send_telegram_message(text: str) -> None:
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     payload = {
@@ -887,6 +932,7 @@ def send_telegram_message(text: str) -> None:
     }
     response = requests.post(url, json=payload, timeout=10)
     response.raise_for_status()
+    DIAG["sent"] += 1
     print("Сообщение отправлено успешно.")
 
 
@@ -1208,8 +1254,25 @@ def main() -> None:
     state["sent_moves"] = {k: v for k, v in sent_moves.items()
                            if not k.startswith("stress_") or k == stress_key or k >= f"stress_{(now_utc - timedelta(days=3)).strftime('%Y-%m-%d')}"}
 
+    attach_diag(state)
     save_state(state)
 
 
 if __name__ == "__main__":
-    main()
+    sys.stdout = _Tee(sys.stdout)
+    try:
+        main()
+    except Exception as _exc:   # фиксируем падение в состоянии и аннотации, затем падаем как раньше
+        DIAG["errors"].append(f"CRASH {type(_exc).__name__}: {_exc}"[:300])
+        _annotate("error", f"Падение: {type(_exc).__name__}: {_exc}")
+        try:
+            _st = load_state()
+            attach_diag(_st, ok=False)
+            save_state(_st)
+        except Exception as _e2:
+            print(f"[WARN] Не удалось записать диагностику падения: {_e2}")
+        raise
+    else:
+        _annotate("notice", f"Запуск завершён: отправлено сообщений {DIAG['sent']}, предупреждений {len(DIAG['errors'])}")
+        for _e in DIAG["errors"][:5]:
+            _annotate("warning", _e)

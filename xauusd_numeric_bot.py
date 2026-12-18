@@ -44,6 +44,7 @@ xauusd_numeric_bot.py
 """
 
 import os
+import sys
 import json
 import time
 import requests
@@ -965,6 +966,36 @@ def send_telegram_message(text: str):
         return False
 
 
+# ============================================================
+# САМОДИАГНОСТИКА: итог запуска и предупреждения попадают в аннотации запуска GitHub Actions
+# (видны через API, не требуют чтения логов)
+# ============================================================
+_DIAG = {"sent": 0, "total": 0, "warns": []}
+
+
+class _Tee:
+    def __init__(self, orig):
+        self._orig = orig
+
+    def write(self, text):
+        self._orig.write(text)
+        for line in str(text).splitlines():
+            if ("[WARN]" in line or "[ERROR]" in line) and len(_DIAG["warns"]) < 8:
+                _DIAG["warns"].append(line.strip()[:200])
+        return len(text)
+
+    def flush(self):
+        self._orig.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._orig, name)
+
+
+def _annotate(level, text):
+    one = str(text).replace("%", "%25").replace("\r", "").replace("\n", " ")[:400]
+    print(f"::{level} title=XAUUSD numeric::{one}")
+
+
 def main():
     force_test = os.environ.get("FORCE_TEST_RUN", "").lower() == "true"
     if is_market_closed() and not force_test and not is_weekend_prep_day():
@@ -1030,7 +1061,17 @@ def main():
             break
         time.sleep(1.5)  # пауза между сообщениями, чтобы Telegram не посчитал это спамом
     print(f"Отправлено {sent_count} из {len(messages)} сообщений.")
+    _DIAG["sent"], _DIAG["total"] = sent_count, len(messages)
 
 
 if __name__ == "__main__":
-    main()
+    sys.stdout = _Tee(sys.stdout)
+    try:
+        main()
+    except Exception as _exc:
+        _annotate("error", f"Падение: {type(_exc).__name__}: {_exc}")
+        raise
+    else:
+        _annotate("notice", f"Запуск завершён: отправлено {_DIAG['sent']} из {_DIAG['total']} сообщений, предупреждений {len(_DIAG['warns'])}")
+        for _w in _DIAG["warns"][:5]:
+            _annotate("warning", _w)
