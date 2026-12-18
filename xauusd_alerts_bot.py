@@ -946,6 +946,11 @@ def handle_post_release(state: dict, now_utc: datetime) -> None:
         minutes_after = -minutes_to
         if minutes_after < POST_FIRST_CHECK_MIN or eid in done:
             continue
+        # ИСПРАВЛЕНО 18.12.2026: события старше 60 часов пропускаем молча. Раньше пометки «сделано»
+        # стирались через 10 дней, и бот при каждом запуске снова слал «данные так и не появились»
+        # про давно прошедшие NFP/CPI/PCE.
+        if minutes_after > (POST_GIVE_UP_HOURS + 12) * 60:
+            continue
         if minutes_after > POST_GIVE_UP_HOURS * 60:
             if eid not in done:
                 done[eid] = "gave_up"
@@ -968,6 +973,13 @@ def handle_post_release(state: dict, now_utc: datetime) -> None:
             print(f"[WARN] Снимок «после» для {eid} не получен: {exc}")
             continue
         before = snaps.get(eid)
+        if before is None:
+            base = state.get("digest_base")
+            try:
+                if base and datetime.fromisoformat(base["ts"]) < when:
+                    before = base      # последний сохранённый снимок, сделанный до выхода данных
+            except Exception:
+                pass
         if before is not None and not nb.release_detected(kind, before, after):
             print(f"[ЛОГ] {eid}: новых данных в источниках пока нет, повторю позже.")
             continue
@@ -976,7 +988,7 @@ def handle_post_release(state: dict, now_utc: datetime) -> None:
         state["digest_base"] = after   # не дублируем то же изменение в еженедельном отчёте
 
     # чистим старое, чтобы файл состояния не рос
-    cutoff = now_utc - timedelta(days=10)
+    cutoff = now_utc - timedelta(days=60)
     for d in (snaps, done, tries):
         for k in list(d.keys()):
             ev = next((e for e in KNOWN_EVENTS if e["id"] == k), None)
