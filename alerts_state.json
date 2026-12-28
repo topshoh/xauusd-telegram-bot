@@ -1,6 +1,6 @@
 {
-  "last_price": 3592.330078,
-  "last_price_time": "2026-12-28T04:20:36.162348+00:00",
+  "last_price": 3596.350098,
+  "last_price_time": "2026-12-28T04:30:47.288593+00:00",
   "sent_warnings": [
     "TEST-2026-06-30-cpi_60m"
   ],
@@ -164,6 +164,10 @@
     [
       "2026-12-28T04:20:36.162348+00:00",
       3592.330078
+    ],
+    [
+      "2026-12-28T04:30:47.288593+00:00",
+      3596.350098
     ]
   ],
   "sent_moves": {
@@ -230,16 +234,6 @@
     }
   },
   "diag": [
-    {
-      "gap_min": 2950.5,
-      "ts": "2026-12-27T22:01:02.922660+00:00",
-      "event": "workflow_dispatch",
-      "ok": true,
-      "sent": 0,
-      "errors": [
-        "[WARN] Не удалось получить DFII10 из FRED: 502 Server Error: Bad Gateway for url: https://api.stlouisfed.org/fred/series/observations?series_id=DFII10&api_key=9438bbf5c514fb5b89ba7e73b87f1f27&file_typ"
-      ]
-    },
     {
       "gap_min": 9.6,
       "ts": "2026-12-27T22:10:37.417687+00:00",
@@ -547,6 +541,14 @@
     {
       "gap_min": 9.7,
       "ts": "2026-12-28T04:20:36.593824+00:00",
+      "event": "workflow_dispatch",
+      "ok": true,
+      "sent": 0,
+      "errors": []
+    },
+    {
+      "gap_min": 10.2,
+      "ts": "2026-12-28T04:30:47.836114+00:00",
       "event": "workflow_dispatch",
       "ok": true,
       "sent": 0,
