@@ -1,10 +1,10 @@
 {
-  "last_price": 3522.439941,
-  "last_price_time": "2026-12-31T00:01:01.876520+00:00",
+  "last_price": 3520.459961,
+  "last_price_time": "2026-12-31T00:10:36.462913+00:00",
   "sent_warnings": [
+    "TEST-2026-06-30-cpi_60m",
     "2026-12-30-fomc-minutes_30m",
-    "2026-12-30-fomc-minutes_60m",
-    "TEST-2026-06-30-cpi_60m"
+    "2026-12-30-fomc-minutes_60m"
   ],
   "price_history": [
     [
@@ -746,6 +746,10 @@
     [
       "2026-12-31T00:01:01.876520+00:00",
       3522.439941
+    ],
+    [
+      "2026-12-31T00:10:36.462913+00:00",
+      3520.459961
     ]
   ],
   "sent_moves": {
@@ -814,14 +818,6 @@
     }
   },
   "diag": [
-    {
-      "gap_min": 2.5,
-      "ts": "2026-12-30T17:40:39.956948+00:00",
-      "event": "workflow_dispatch",
-      "ok": true,
-      "sent": 0,
-      "errors": []
-    },
     {
       "gap_min": 9.9,
       "ts": "2026-12-30T17:50:36.669324+00:00",
@@ -1132,6 +1128,14 @@
       "event": "workflow_dispatch",
       "ok": true,
       "sent": 1,
+      "errors": []
+    },
+    {
+      "gap_min": 9.2,
+      "ts": "2026-12-31T00:10:36.932874+00:00",
+      "event": "workflow_dispatch",
+      "ok": true,
+      "sent": 0,
       "errors": []
     }
   ]
